@@ -1,0 +1,6 @@
+Defaulting to user installation because normal site-packages is not writeable
+Requirement already satisfied: pyOpenSSL in /usr/lib/python3/dist-packages (21.0.0)
+Requirement already satisfied: cryptography in /home/trakuser/.local/lib/python3.10/site-packages (46.0.5)
+Requirement already satisfied: cffi>=2.0.0 in /home/trakuser/.local/lib/python3.10/site-packages (from cryptography) (2.0.0)
+Requirement already satisfied: typing-extensions>=4.13.2 in /home/trakuser/.local/lib/python3.10/site-packages (from cryptography) (4.13.2)
+Requirement already satisfied: pycparser in /home/trakuser/.local/lib/python3.10/site-packages (from cffi>=2.0.0->cryptography) (3.0)

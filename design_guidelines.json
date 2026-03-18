@@ -1,0 +1,161 @@
+{
+  "design_system": {
+    "identity": {
+      "name": "TrakIntel OS",
+      "personality": "Tactical Intelligence",
+      "principles": [
+        "Clarity in Chaos: Dense data must be scanable.",
+        "Trustworthy Precision: Every pixel implies accuracy.",
+        "Forward Motion: The interface should feel like it's driving the research forward."
+      ]
+    },
+    "typography": {
+      "font_family": {
+        "primary": "Public Sans, sans-serif",
+        "code": "JetBrains Mono, monospace"
+      },
+      "scale": {
+        "h1": "text-4xl font-bold tracking-tight",
+        "h2": "text-2xl font-semibold tracking-tight",
+        "h3": "text-xl font-semibold",
+        "body": "text-sm leading-relaxed",
+        "caption": "text-xs text-muted-foreground",
+        "label": "text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
+      },
+      "weights": {
+        "regular": 400,
+        "medium": 500,
+        "semibold": 600,
+        "bold": 700
+      }
+    },
+    "colors": {
+      "theme": "light",
+      "palette": {
+        "background": {
+          "main": "#F8F9FA",
+          "sidebar": "#EBECF0",
+          "card": "#FFFFFF",
+          "panel": "#F4F5F7"
+        },
+        "primary": {
+          "main": "#0052CC",
+          "hover": "#0747A6",
+          "light": "#DEEBFF",
+          "foreground": "#FFFFFF"
+        },
+        "text": {
+          "primary": "#172B4D",
+          "secondary": "#5E6C84",
+          "muted": "#97A0AF"
+        },
+        "status": {
+          "success": "#00875A",
+          "success_bg": "#E3FCEF",
+          "warning": "#FF991F",
+          "warning_bg": "#FFF0B3",
+          "danger": "#DE350B",
+          "danger_bg": "#FFEBE6",
+          "info": "#42526E",
+          "info_bg": "#EBECF0"
+        },
+        "border": "#DFE1E6"
+      }
+    },
+    "spacing": {
+      "scale": "Tailwind Standard",
+      "container_padding": "p-6 md:p-8",
+      "section_gap": "gap-8",
+      "component_gap": "gap-4"
+    },
+    "shadows": {
+      "card": "0 1px 2px rgba(9, 30, 66, 0.25)",
+      "dropdown": "0 4px 8px -2px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31)",
+      "focus": "0 0 0 2px #4C9AFF"
+    },
+    "radius": {
+      "default": "rounded-md",
+      "button": "rounded-[4px]",
+      "card": "rounded-lg"
+    }
+  },
+  "layout_strategies": {
+    "dashboard_grid": "grid grid-cols-12 gap-6",
+    "sidebar": "fixed left-0 top-0 h-full w-64 bg-sidebar border-r border-border z-30",
+    "main_content": "ml-64 min-h-screen bg-background",
+    "agent_panel": "fixed right-0 top-0 h-full w-80 bg-white border-l border-border shadow-xl transform transition-transform duration-300 z-40",
+    "sticky_header": "sticky top-0 z-20 bg-background/80 backdrop-blur-md border-b border-border"
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-primary text-primary-foreground hover:bg-primary-hover h-9 px-4 rounded shadow-sm font-medium transition-colors",
+      "secondary": "bg-white text-text-primary border border-border hover:bg-gray-50 h-9 px-4 rounded shadow-sm font-medium transition-colors",
+      "ghost": "bg-transparent text-text-secondary hover:bg-gray-100 h-9 px-3 rounded transition-colors",
+      "danger": "bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 h-9 px-4 rounded transition-colors"
+    },
+    "cards": {
+      "default": "bg-white border border-border rounded-lg shadow-card p-6",
+      "interactive": "bg-white border border-border rounded-lg shadow-card hover:shadow-dropdown transition-shadow p-6 cursor-pointer"
+    },
+    "inputs": {
+      "default": "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+    },
+    "badges": {
+      "base": "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+      "success": "bg-[#E3FCEF] text-[#006644]",
+      "warning": "bg-[#FFF0B3] text-[#B65C02]",
+      "danger": "bg-[#FFEBE6] text-[#BF2600]",
+      "neutral": "bg-[#DFE1E6] text-[#42526E]"
+    }
+  },
+  "visual_enhancers": {
+    "textures": {
+      "noise": "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E\")"
+    },
+    "glassmorphism": "backdrop-blur-md bg-white/70"
+  },
+  "assets": {
+    "images": {
+      "login_bg": {
+        "url": "https://images.unsplash.com/photo-1765046255478-55efc763637c?crop=entropy&cs=srgb&fm=jpg&q=85",
+        "desc": "Abstract white wavy grid for subtle texture"
+      },
+      "default_avatar": {
+        "url": "https://images.unsplash.com/photo-1589220286904-3dcef62c68ee?crop=entropy&cs=srgb&fm=jpg&q=85",
+        "desc": "Professional female headshot for user profile"
+      },
+      "evidence_cover": {
+        "url": "https://images.unsplash.com/photo-1762279389051-c4b29456fbc7?crop=entropy&cs=srgb&fm=jpg&q=85",
+        "desc": "Abstract tech visualization for evidence pack covers"
+      }
+    },
+    "icons": "Lucide React (already installed)"
+  },
+  "tech_stack": {
+    "framework": "React",
+    "styling": "Tailwind CSS",
+    "components": "Shadcn UI (Radix Primitives)",
+    "charts": "ECharts for React",
+    "animations": "Framer Motion",
+    "icons": "Lucide React",
+    "state": "React Context / Hooks"
+  },
+  "instructions_to_main_agent": [
+    "INSTALL_DEPENDENCIES: yarn add echarts echarts-for-react framer-motion lucide-react clsx tailwind-merge date-fns sonner @radix-ui/react-dialog @radix-ui/react-dropdown-menu @radix-ui/react-tabs @radix-ui/react-tooltip @radix-ui/react-popover @radix-ui/react-select @radix-ui/react-switch @radix-ui/react-checkbox @radix-ui/react-avatar @radix-ui/react-scroll-area",
+    "SETUP: Ensure tailwind.config.js includes the custom colors defined in this JSON.",
+    "LAYOUT: Implement the persistent sidebar and the top 'Project Health Strip' as a layout wrapper for all authenticated routes.",
+    "NAVIGATION: Sidebar must include icons for: Dashboard, Projects, IP Landscape, Evidence, Novelty, FTO, Standards, Entities, Monitoring.",
+    "AGENT_PANEL: Create a collapsible right-hand drawer 'Agent Center' that persists across pages. It should mock 'Active', 'Idle', 'Processing' states for agents.",
+    "CHARTS: Use ECharts for the 'IP Landscape' heatmaps and timelines. Use simple HTML/CSS bars for the 'Project Health' metrics.",
+    "COMPLIANCE: Add the 'Not Legal Advice' banner on FTO and Novelty pages as a dismissible alert.",
+    "DATA-TESTID: Add data-testid attributes to all interactive elements (buttons, inputs, cards) in kebab-case (e.g., 'create-project-btn', 'agent-panel-toggle')."
+  ],
+  "universal_guidelines": [
+    "Do not use generic centered layouts. Use grid-based, high-density layouts.",
+    "Use 2-3x more spacing than feels comfortable inside containers, but keep the grid tight.",
+    "Every interaction needs micro-animations (hover, focus, active).",
+    "Use 'Public Sans' for a clean, enterprise look.",
+    "Never use pure black (#000000). Use the defined palette.",
+    "Use 'sonner' for all toast notifications."
+  ]
+}

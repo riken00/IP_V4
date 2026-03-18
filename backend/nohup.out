@@ -1,0 +1,71 @@
+INFO:     Will watch for changes in these directories: ['/vector/version2/project_management/IP_V4/backend']
+INFO:     Uvicorn running on http://0.0.0.0:8001 (Press CTRL+C to quit)
+INFO:     Started reloader process [3626023] using WatchFiles
+INFO:     Started server process [3626025]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'routes/patents.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3626025]
+Process SpawnProcess-2:
+Traceback (most recent call last):
+  File "/usr/lib/python3.10/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/usr/lib/python3.10/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/vector/version2/project_management/IP_V4/env/lib/python3.10/site-packages/uvicorn/_subprocess.py", line 76, in subprocess_started
+    target(sockets=sockets)
+  File "/vector/version2/project_management/IP_V4/env/lib/python3.10/site-packages/uvicorn/server.py", line 61, in run
+    return asyncio.run(self.serve(sockets=sockets))
+  File "/usr/lib/python3.10/asyncio/runners.py", line 44, in run
+    return loop.run_until_complete(main)
+  File "uvloop/loop.pyx", line 1518, in uvloop.loop.Loop.run_until_complete
+  File "/vector/version2/project_management/IP_V4/env/lib/python3.10/site-packages/uvicorn/server.py", line 68, in serve
+    config.load()
+  File "/vector/version2/project_management/IP_V4/env/lib/python3.10/site-packages/uvicorn/config.py", line 467, in load
+    self.loaded_app = import_from_string(self.app)
+  File "/vector/version2/project_management/IP_V4/env/lib/python3.10/site-packages/uvicorn/importer.py", line 21, in import_from_string
+    module = importlib.import_module(module_str)
+  File "/usr/lib/python3.10/importlib/__init__.py", line 126, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+  File "<frozen importlib._bootstrap>", line 1050, in _gcd_import
+  File "<frozen importlib._bootstrap>", line 1027, in _find_and_load
+  File "<frozen importlib._bootstrap>", line 1006, in _find_and_load_unlocked
+  File "<frozen importlib._bootstrap>", line 688, in _load_unlocked
+  File "<frozen importlib._bootstrap_external>", line 883, in exec_module
+  File "<frozen importlib._bootstrap>", line 241, in _call_with_frames_removed
+  File "/vector/version2/project_management/IP_V4/backend/server.py", line 15, in <module>
+    from routes import projects, patents, publications, fto_issues, tasks, signals, agents, landscape_scans, evidence_packs, gate_decisions, entities, standards, novelty_history
+  File "/vector/version2/project_management/IP_V4/backend/routes/patents.py", line 42
+    query["project_ids"] = {"$in": [project_id]}safety
+                                                ^^^^^^
+SyntaxError: invalid syntax
+WARNING:  WatchFiles detected changes in 'routes/patents.py'. Reloading...
+INFO:     Started server process [3628387]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     103.251.19.253:11220 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     103.251.19.253:11144 - "GET /api/signals?limit=4 HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'routes/patents.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3628387]
+INFO:     Started server process [3628432]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     103.251.19.253:11484 - "GET /api/signals?limit=4 HTTP/1.1" 200 OK
+INFO:     103.251.19.253:10546 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     103.251.19.253:11484 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     103.251.19.253:10546 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     103.251.19.253:10546 - "GET /api/projects/proj_001 HTTP/1.1" 200 OK
+INFO:     103.251.19.253:11484 - "GET /api/tasks/project/proj_001 HTTP/1.1" 200 OK
+INFO:     103.251.19.253:11292 - "GET /api/projects/proj_001 HTTP/1.1" 200 OK
+INFO:     103.251.19.253:10546 - "GET /api/tasks/project/proj_001 HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3628432]
+INFO:     Stopping reloader process [3626023]
