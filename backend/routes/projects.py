@@ -19,7 +19,7 @@ projects_collection = _db['research_projects']
 
 @router.get("", response_model=List[ResearchProject])
 async def get_projects():
-    """Get all research projects"""
+    """Get all research projects list"""
     projects = await projects_collection.find({}, {"_id": 0}).limit(100).to_list(100)
     return projects
 

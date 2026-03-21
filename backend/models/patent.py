@@ -18,6 +18,7 @@ class Patent(BaseModel):
     family_id: Optional[str] = None
     legal_status: str = "Active"
     link: Optional[str] = None
+    pdf_link: Optional[str] = None
     relevance_score: float = 0.0
     novelty_flag: bool = False
     evidence_links: List[str] = []
@@ -40,4 +41,5 @@ class PatentCreate(BaseModel):
     abstract: str = ""
     claims_summary: Optional[str] = None
     link: Optional[str] = None
+    pdf_link: Optional[str] = None
     project_ids: List[str] = []

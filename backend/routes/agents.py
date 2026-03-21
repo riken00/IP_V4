@@ -12,6 +12,9 @@ from dotenv import load_dotenv
 from pathlib import Path
 from motor.motor_asyncio import AsyncIOMotorClient
 import random
+from service.get_patent_from_vectordb import TrakIntelCrawler as PatentCrawler
+from service.get_publication_vectordb import TrakIntelCrawler as ScholarCrawler
+from bson.objectid import ObjectId
 # Load env variables
 load_dotenv(Path(__file__).parent.parent / '.env')
 
@@ -20,6 +23,10 @@ router = APIRouter(prefix="/api/agents", tags=["agents"])
 # Get OpenAI API key
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
 OPENAI_API_URL = "https://api.openai.com/v1/chat/completions"
+
+# Load environment variables for crawlers
+trakintel_token = os.environ.get('TRAKINTEL_ACCESS_TOKEN', '')
+trakintel_email = os.environ.get('TRAKINTEL_EMAIL', '')
 
 # MongoDB connection
 _client = AsyncIOMotorClient(os.environ.get('MONGO_URL'))
@@ -103,7 +110,9 @@ async def call_openai_text(system_prompt: str, user_prompt: str) -> str:
 
 @router.post("/research/generate-taxonomy", response_model=AgentResponse)
 async def generate_taxonomy(request: AgentRequest):
-    """Generate technology taxonomy using GPT-4o"""
+    """Generate technology taxonomy using GPT-4o
+    what is exact use of it ? is it for just adding the scope_keywords for the project  in the prject collection?
+    """
     start_time = time.time()
 
     domain = request.parameters.get("domain", "Technology")
@@ -293,148 +302,179 @@ async def generate_taxonomy(request: AgentRequest):
 
 @router.post("/research/landscape-scan", response_model=AgentResponse)
 async def landscape_scan(request: AgentRequest):
-    """Run landscape scan — returns structured patent+publication records saved to DB"""
+    """Run landscape scan using TrakIntel Crawler and enrich with MongoDB"""
     start_time = time.time()
 
     domain = request.parameters.get("domain", "")
     focus_areas = request.parameters.get("focus_areas", [])
     project_id = request.project_id
-
-    system_prompt = """You are an expert patent landscape analyst.
-    You MUST respond with valid JSON only.
-    No markdown, no code blocks, no explanation, no wrapping object.
-    Return the JSON object directly starting with { and ending with }.
-    The root object must have exactly three keys: patents, publications, summary."""
-
-    user_prompt = f"""Perform a landscape analysis for: {domain}
-    Focus areas: {', '.join(focus_areas) if focus_areas else 'general overview'}
-
-    Respond with ONLY this JSON:
-    {{
-      "patents": [
-        {{
-          "patent_id": "US1234567A",
-          "title": "...",
-          "assignee": "Company Name",
-          "inventors": ["Name1", "Name2"],
-          "publication_date": "2023-06-15",
-          "jurisdictions": ["US", "EP"],
-          "abstract": "2–3 sentence technical abstract",
-          "relevance_score": 0.9,
-          "confidence": 0.85,
-          "claims_count": 12,
-          "tags": ["keyword1", "keyword2"]
-        }}
-      ],
-      "publications": [
-        {{
-          "title": "...",
-          "authors": ["Name1", "Name2"],
-          "journal": "Journal Name",
-          "year": 2024,
-          "doi": "10.xxxx/xxxx",
-          "abstract": "2-sentence abstract",
-          "relevance_score": 0.8
-        }}
-      ],
-      "summary": "Concise 3-4 sentence landscape overview"
-    }}
-    Include 6–8 patents and 3–4 publications relevant to the domain. Use realistic but invented patent IDs."""
-
-    def _unwrap_gpt_response(data: dict) -> dict:
-        """GPT sometimes nests the response. Unwrap until we get the expected shape."""
-        MAX_DEPTH = 3
-        for _ in range(MAX_DEPTH):
-            if "patents" in data and isinstance(data["patents"], list):
-                if data["patents"] and "patents" in data["patents"][0]:
-                    data = data["patents"][0]
-                    continue
-                return data
-
-            if len(data) == 1:
-                data = list(data.values())[0]
-                continue
-
-            break
-
-        return data
+    query_text = domain
+    if focus_areas:
+        query_text += " " + " ".join(focus_areas)
 
     try:
-        raw = await call_openai(system_prompt, user_prompt)
-        data = json.loads(raw)
 
-        data = _unwrap_gpt_response(data)
+        patent_crawler = PatentCrawler(OPENAI_API_KEY, trakintel_token, trakintel_email)
+        scholar_crawler = ScholarCrawler(OPENAI_API_KEY, trakintel_token, trakintel_email)
+        
+        # --- PATENTS ---
+        patent_filters = patent_crawler.extract_filters_from_query_for_patents(query_text)
+        patent_raw = patent_crawler.query_trakintel_patents_api(query_text, patent_filters, limit=10)
+        patent_data = json.loads(patent_raw)
+        vector_patents = patent_data.get("response", [])
+        
+        # Extract ObjectId list and map distance
+        patent_object_ids = []
+        patent_vector_map = {}
+        for vp in vector_patents:
+            vid = vp.get("_id")
+            if vid:
+                try:
+                    oid = ObjectId(vid)
+                    patent_object_ids.append(oid)
+                    patent_vector_map[oid] = vp
+                except Exception:
+                    pass
 
         patents_saved = []
-        publications_saved = []
         now = datetime.now(timezone.utc).isoformat()
+        
+        if patent_object_ids:
+            # Query PATENTSSCRAPERDATA.Patents_Details
+            patents_cursor = _client["PATENTSSCRAPERDATA"]["Patents_Details"].find({"_id": {"$in": patent_object_ids}})
+            async for pdoc in patents_cursor:
+                oid = pdoc["_id"]
+                vp = patent_vector_map.get(oid, {})
+                
+                # Extract date from application_events
+                app_events = pdoc.get("application_events", {})
+                pub_date = ""
+                if isinstance(app_events, dict):
+                    for k in sorted(app_events.keys(), key=lambda x: int(x) if x.isdigit() else 999):
+                        ev_date = app_events[k].get("date", "")
+                        if ev_date:
+                            pub_date = ev_date
+                            break
+                            
+                # Extract tags from search_keyword
+                search_kw = pdoc.get("search_keyword", {})
+                tags = []
+                if isinstance(search_kw, dict):
+                    for v in search_kw.values():
+                        if isinstance(v, str) and v.strip():
+                            tags.append(v.strip().title())
+                
+                # Format Inventors
+                inv_raw = pdoc.get("inventor", "")
+                inventors = [i.strip() for i in inv_raw.split(",")] if inv_raw else []
 
-        for p in data.get("patents", []):
-            patent_doc = {
-                "patent_id": p.get("patent_id", f"US{uuid.uuid4().hex[:7].upper()}"),
-                "title": p.get("title", ""),
-                "assignee": p.get("assignee", ""),
-                "inventors": p.get("inventors", []),
-                "publication_date": p.get("publication_date", ""),
-                "jurisdictions": p.get("jurisdictions", []),
-                "abstract": p.get("abstract", ""),
-                "relevance_score": p.get("relevance_score", 0.0),
-                "confidence": p.get("confidence", 0.0),
-                "claims_count": p.get("claims_count", 0),
-                "tags": p.get("tags", []),
-                "project_ids": [project_id],
-                "created_at": now,
-            }
-            await _db["patents"].update_one(
-                {"patent_id": patent_doc["patent_id"]},
-                {"$set": patent_doc},
-                upsert=True
-            )
-            patents_saved.append(patent_doc)
+                distance = vp.get("distance", 0.5)
+                relevance = max(0.0, min(1.0, 1.0 - distance))
 
-        for pub in data.get("publications", []):
-            pub_doc = {
-                "pub_id": pub.get("pub_id", f"pub_{uuid.uuid4().hex[:8]}"),
-                "title": pub.get("title", ""),
-                "authors": pub.get("authors", []),
-                "journal": pub.get("journal", ""),
-                "year": pub.get("year", None),
-                "doi": pub.get("doi", ""),
-                "abstract": pub.get("abstract", ""),
-                "relevance_score": pub.get("relevance_score", 0.0),
-                "project_ids": [project_id],
-                "created_at": now,
-            }
-            await _db["publications"].update_one(
-                {"pub_id": pub_doc["pub_id"]},
-                {"$set": pub_doc},
-                upsert=True
-            )
-            publications_saved.append(pub_doc)
+                formatted_patent = {
+                    "patent_id": pdoc.get("patent_no", f"US{uuid.uuid4().hex[:7].upper()}"),
+                    "title": pdoc.get("title", ""),
+                    "assignee": pdoc.get("current_assignee", ""),
+                    "inventors": inventors,
+                    "publication_date": pub_date,
+                    "jurisdictions": [pdoc.get("patent_country")] if pdoc.get("patent_country") else ["US"],
+                    "abstract": pdoc.get("desciption", pdoc.get("description", "")),
+                    "relevance_score": relevance,
+                    "confidence": relevance,
+                    "claims_count": 0,
+                    "tags": tags,
+                    "link": pdoc.get("url", ""),
+                    "pdf_link": pdoc.get("pdf_link", ""),
+                    "project_ids": [project_id],
+                    "created_at": now,
+                    "original_id": str(oid)
+                }
+                
+                # Save to project DB patents
+                await _db["patents"].update_one(
+                    {"patent_id": formatted_patent["patent_id"]},
+                    {"$set": formatted_patent},
+                    upsert=True
+                )
+                patents_saved.append(formatted_patent)
 
+        # --- PUBLICATIONS (SCHOLAR) ---
+        scholar_filters = scholar_crawler.extract_filters_from_query_for_scholar(query_text)
+        scholar_raw = scholar_crawler.query_trakintel_scholar_api(query_text, scholar_filters, limit=4)
+        scholar_data = json.loads(scholar_raw)
+        vector_scholars = scholar_data.get("response", [])
+        
+        scholar_object_ids = []
+        scholar_vector_map = {}
+        for vs in vector_scholars:
+            vid = vs.get("_id")
+            if vid:
+                try:
+                    oid = ObjectId(vid)
+                    scholar_object_ids.append(oid)
+                    scholar_vector_map[oid] = vs
+                except Exception:
+                    pass
+
+        publications_saved = []
+        if scholar_object_ids:
+            # Query SCHOLARSCRAPERDATA.scholar_details
+            scholar_cursor = _client["SCHOLARSCRAPERDATA"]["scholar_details"].find({"_id": {"$in": scholar_object_ids}})
+            async for sdoc in scholar_cursor:
+                oid = sdoc["_id"]
+                vs = scholar_vector_map.get(oid, {})
+                
+                authors = []
+                for k, v in sdoc.items():
+                    if k.startswith("author_") and str(v) == "1":
+                        authors.append(k.replace("author_", "").replace("_", " "))
+                
+                distance = vs.get("distance", 0.5)
+                relevance = max(0.0, min(1.0, 1.0 - distance))
+                
+                # Get publish_year first, fallback to year
+                pub_yr = sdoc.get("publish_year")
+                if not pub_yr:
+                    pub_yr = sdoc.get("year")
+                    
+                fmt_pub = {
+                    "pub_id": f"pub_{uuid.uuid4().hex[:8]}", # Use UUID to match existing architecture if ID not provided
+                    "title": sdoc.get("title", ""),
+                    "authors": authors,
+                    "journal": "",
+                    "year": int(pub_yr) if str(pub_yr).isdigit() else None,
+                    "doi": sdoc.get("url", ""),
+                    "link": sdoc.get("url", ""),
+                    "pdf_link": sdoc.get("pdf_link", ""),
+                    "abstract": sdoc.get("description_text", sdoc.get("desciption", "")),
+                    "relevance_score": relevance,
+                    "project_ids": [project_id],
+                    "created_at": now,
+                    "original_id": str(oid)
+                }
+                
+                await _db["publications"].update_one(
+                    {"pub_id": fmt_pub["pub_id"]},
+                    {"$set": fmt_pub},
+                    upsert=True
+                )
+                publications_saved.append(fmt_pub)
+
+        # Create a summary
         return AgentResponse(
             action="landscape_scan",
             status="success",
             confidence=0.90,
-            results_count=len(patents_saved),
+            results_count=len(patents_saved) + len(publications_saved),
             execution_time_ms=int((time.time() - start_time) * 1000),
             results={
-                "analysis": data.get("summary", ""),
+                "analysis": f"Found {len(patents_saved)} patents and {len(publications_saved)} publications for domain '{domain}'.",
                 "patents_saved": len(patents_saved),
                 "publications_saved": len(publications_saved),
                 "domain": domain
             }
         )
 
-    except json.JSONDecodeError as e:
-        return AgentResponse(
-            action="landscape_scan",
-            status="error",
-            confidence=0,
-            results_count=0,
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={"error": f"Failed to parse GPT response as JSON: {str(e)}"}
-        )
     except Exception as e:
         return AgentResponse(
             action="landscape_scan",
@@ -448,7 +488,8 @@ async def landscape_scan(request: AgentRequest):
 
 @router.post("/research/novelty-search", response_model=AgentResponse)
 async def novelty_search(request: AgentRequest):
-    """Perform novelty/prior art search using GPT-4o"""
+    """Perform novelty/prior art search using GPT-4o
+    this is performing the analysis on the provided claim_text and description of the patent . No stroring operation on the DB"""
     start_time = time.time()
 
     claim_text = request.parameters.get("claim_text", "")
@@ -497,6 +538,8 @@ async def rank_patents(request: AgentRequest):
     """
     Generate realistic-looking ranked patent data using GPT-4o.
     Returns a DB-ready list for frontend display and client demos.
+    Coclusion :-
+    there is no need of this function  beacuse it is not using any real data from the database.
     """
     start_time = time.time()
 
@@ -642,7 +685,8 @@ Return ONLY this JSON array, sorted by relevance_score descending:
 
 @router.post("/research/claim-map", response_model=AgentResponse)
 async def build_claim_map(request: AgentRequest):
-    """Build claim-to-evidence map using GPT-4o — saves as Evidence Pack"""
+    """Build claim-to-evidence map using GPT-4o — saves as Evidence Pack.
+    adding data to the evidence_packs DB . but not clear what  is inpute and output . In the request passing the "evidence" """
     start_time = time.time()
     evidence = request.parameters.get("evidence", "")
     project_id = request.project_id
@@ -728,6 +772,11 @@ async def build_claim_map(request: AgentRequest):
             execution_time_ms=int((time.time() - start_time) * 1000),
             results={"error": str(e)}
         )
+
+
+
+
+
 
 
 @router.post("/research/fto-analysis", response_model=AgentResponse)
