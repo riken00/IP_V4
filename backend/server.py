@@ -17,6 +17,13 @@ from routes import projects, patents, publications, fto_issues, tasks, signals, 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
@@ -25,7 +32,7 @@ db = client[os.environ['DB_NAME']]
 
 # Define Models
 class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
+    model_config = ConfigDict(extra="ignore")  
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     client_name: str
@@ -109,11 +116,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
+
+if __name__ == "__main__":
+    import uvicorn
+
+
+    host = os.getenv("HOST", "94.130.33.235")
+    port = 8001
+
+
+    uvicorn.run(
+        "server:app",   
+        host=host,
+        port=port,
+        ssl_keyfile="/vector/version2/project_management/IP_V4/certificates/wowapi.trakintel.ai.key",
+        ssl_certfile= "/vector/version2/project_management/IP_V4/certificates/wowapi_trakintel_ai.crt",
+        reload=True,
+    )
 

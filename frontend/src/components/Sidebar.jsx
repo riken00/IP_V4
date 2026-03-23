@@ -7,6 +7,7 @@ const globalNavigationItems = [
 ];
 
 const projectNavigationItems = [
+  { name: 'Project Overview', icon: FolderKanban, pathSuffix: '', testId: 'nav-project-overview' },
   { name: 'IP Landscape', icon: Map, pathSuffix: '/landscape', testId: 'nav-landscape' },
   { name: 'Evidence', icon: FileText, pathSuffix: '/evidence-pack', testId: 'nav-evidence' },
   { name: 'Novelty', icon: Sparkles, pathSuffix: '/novelty', testId: 'nav-novelty' },

@@ -1,14 +1,28 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { getEvidencePacksByProject } from '@/lib/mockData';
-import { FileText, Calendar, Users, Target, ExternalLink, Plus, Loader2 } from 'lucide-react';
+import { FileText, Calendar, Users, Target, ExternalLink, Plus, Loader2, Edit2, Trash2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ReactECharts from 'echarts-for-react';
 import { CreateTaskDialog } from '@/components/ActionDialogs';
+import { EditProjectDialog } from '@/components/EditProjectDialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import apiService from '@/services/api';
+import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 
 export const ProjectOverview = () => {
   const { projectId } = useParams();
+  const navigate = useNavigate();
   const packs = getEvidencePacksByProject(projectId);
 
   // State for project fetched from backend
@@ -20,6 +34,11 @@ export const ProjectOverview = () => {
   const [tasks, setTasks] = useState([]);
   const [tasksLoading, setTasksLoading] = useState(true);
   const [tasksError, setTasksError] = useState(null);
+
+  // Edit/Delete state
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Fetch project from backend
   useEffect(() => {
@@ -61,6 +80,21 @@ export const ProjectOverview = () => {
   // Handle new task created
   const handleTaskCreated = (newTask) => {
     setTasks(prevTasks => [newTask, ...prevTasks]);
+  };
+
+  const handleDeleteProject = async () => {
+    try {
+      setDeleting(true);
+      await apiService.deleteProject(projectId);
+      toast.success('Project archived successfully');
+      navigate('/ip/projects');
+    } catch (err) {
+      console.error('Failed to delete project:', err);
+      toast.error('Failed to archive project');
+    } finally {
+      setDeleting(false);
+      setIsDeleteOpen(false);
+    }
   };
 
   if (projectLoading) {
@@ -115,6 +149,76 @@ export const ProjectOverview = () => {
 
   return (
     <div className="p-8 space-y-8">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">{project.name}</h1>
+          <div className="flex items-center gap-2 mt-1">
+            <span className="text-sm text-muted-foreground">{project.domain}</span>
+            <span className="text-muted-foreground">·</span>
+            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${project.status === 'active' ? 'bg-success-bg text-success' : 'bg-muted text-muted-foreground'
+              }`}>
+              {project.status}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsEditOpen(true)}
+            data-testid="edit-project-btn"
+          >
+            <Edit2 className="w-4 h-4 mr-2" />
+            Edit Project
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-danger hover:bg-danger-bg hover:text-danger border-danger/30"
+            onClick={() => setIsDeleteOpen(true)}
+            data-testid="delete-project-btn"
+          >
+            <Trash2 className="w-4 h-4 mr-2" />
+            Archive
+          </Button>
+        </div>
+      </div>
+
+      <EditProjectDialog
+        project={project}
+        isOpen={isEditOpen}
+        onOpenChange={setIsEditOpen}
+        onUpdate={setProject}
+      />
+
+      <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-danger">
+              <AlertTriangle className="w-5 h-5" />
+              Archive Project?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This will mark the project as archived. It will no longer appear in your active projects list, but its data will be preserved.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleDeleteProject();
+              }}
+              className="bg-danger text-white hover:bg-danger/90"
+              disabled={deleting}
+            >
+              {deleting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Trash2 className="w-4 h-4 mr-2" />}
+              Archive Project
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Overview Cards */}
       <div className="grid grid-cols-4 gap-6">
         <div className="bg-white border border-border rounded-lg shadow-card p-6">

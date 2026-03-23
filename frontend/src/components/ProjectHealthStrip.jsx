@@ -1,6 +1,6 @@
-import { useParams } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { getProjectById } from '@/lib/mockData';
-import { AlertCircle, CheckCircle2, Activity } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Activity, LayoutDashboard } from 'lucide-react';
 
 const getRiskColor = (level) => {
   if (level <= 1) return 'text-success bg-success-bg';
@@ -26,11 +26,18 @@ export const ProjectHealthStrip = () => {
         <div className="flex items-center justify-between">
           {/* Project Info */}
           <div className="flex items-center gap-6">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">{project.name}</h2>
-              <p className="text-xs text-muted-foreground">{project.domain}</p>
-            </div>
-            
+            <Link
+              to={`/ip/projects/${projectId}`}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-50 hover:bg-gray-100 border border-gray-200 transition-colors group"
+              title="Return to Project Dashboard"
+            >
+              <LayoutDashboard className="w-4 h-4 text-primary group-hover:scale-110 transition-transform" />
+              <div className="text-left">
+                <h2 className="text-sm font-bold text-foreground leading-tight">{project.name}</h2>
+                <p className="text-[10px] text-muted-foreground leading-tight">Project Dashboard</p>
+              </div>
+            </Link>
+
             {/* Metrics */}
             <div className="flex items-center gap-4">
               {/* Coverage */}

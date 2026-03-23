@@ -45,6 +45,12 @@ class ApiService {
     });
   }
 
+  async deleteProject(projectId) {
+    return this.request(`/api/projects/${projectId}`, {
+      method: 'DELETE',
+    });
+  }
+
   // Patents
   async getPatents(projectId, filters = {}) {
     const params = new URLSearchParams(filters);
@@ -135,6 +141,21 @@ class ApiService {
     });
   }
 
+  async generateEvidenceBrief(projectId) {
+    return this.request('/api/agents/research/generate-evidence-brief', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, parameters: {} }),
+    });
+  }
+
+  async getBriefs(projectId) {
+    return this.request(`/api/agents/evidence/briefs/${projectId}`);
+  }
+
+  async getBriefDetails(briefId) {
+    return this.request(`/api/agents/evidence/brief/${briefId}`);
+  }
+
   // Gate Decisions
   async getGateDecisions(projectId) {
     return this.request(`/api/gate-decisions?project_id=${projectId}`);
@@ -204,62 +225,62 @@ class ApiService {
 
   // noveltySearch
   async noveltySearch(projectId, claimText) {
-  return this.request('/api/agents/research/novelty-search', {
-    method: 'POST',
-    body: JSON.stringify({
-      project_id: projectId,
-      parameters: { claim_text: claimText, description: claimText }
-    }),
-  });
-}
+    return this.request('/api/agents/research/novelty-search', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId,
+        parameters: { claim_text: claimText, description: claimText }
+      }),
+    });
+  }
 
-async rankPatents(projectId, query, numResults = 8) {
-  return this.request('/api/agents/research/rank-patents', {
-    method: 'POST',
-    body: JSON.stringify({
-      project_id: projectId,
-      parameters: { domain: query, num_results: numResults, criteria: 'novelty' }
-    }),
-  });
-}
+  async rankPatents(projectId, query, numResults = 8) {
+    return this.request('/api/agents/research/rank-patents', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId,
+        parameters: { domain: query, num_results: numResults, criteria: 'novelty' }
+      }),
+    });
+  }
 
-async draftPriorArtPack(projectId, invention) {
-  return this.request('/api/agents/research/prior-art-pack', {
-    method: 'POST',
-    body: JSON.stringify({
-      project_id: projectId,
-      parameters: { invention }
-    }),
-  });
-}
+  async draftPriorArtPack(projectId, invention) {
+    return this.request('/api/agents/research/prior-art-pack', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId,
+        parameters: { invention }
+      }),
+    });
+  }
 
-async getNoveltyHistory(projectId) {
-  return this.request(`/api/novelty-history?project_id=${projectId}`);
-}
+  async getNoveltyHistory(projectId) {
+    return this.request(`/api/novelty-history?project_id=${projectId}`);
+  }
 
-async saveNoveltySearch(projectId, name, claimText, results) {
-  return this.request('/api/novelty-history', {
-    method: 'POST',
-    body: JSON.stringify({ project_id: projectId, name, claim_text: claimText, results }),
-  });
-}
+  async saveNoveltySearch(projectId, name, claimText, results) {
+    return this.request('/api/novelty-history', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, name, claim_text: claimText, results }),
+    });
+  }
 
-async getGateDecisions(projectId) {
-  return this.request(`/api/gate-decisions?project_id=${projectId}`);
-}
+  async getGateDecisions(projectId) {
+    return this.request(`/api/gate-decisions?project_id=${projectId}`);
+  }
 
-async createGateDecision(data) {
-  return this.request('/api/gate-decisions', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-}
+  async createGateDecision(data) {
+    return this.request('/api/gate-decisions', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
 
-async deleteGateDecision(decisionId) {
-  return this.request(`/api/gate-decisions/${decisionId}`, {
-    method: 'DELETE',
-  });
-}
+  async deleteGateDecision(decisionId) {
+    return this.request(`/api/gate-decisions/${decisionId}`, {
+      method: 'DELETE',
+    });
+  }
 }
 
 export const apiService = new ApiService();

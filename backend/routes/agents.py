@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 from typing import Dict, Any, List, Optional
 import time
@@ -14,8 +14,11 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import random
 from service.get_patent_from_vectordb import TrakIntelCrawler as PatentCrawler
 from service.get_publication_vectordb import TrakIntelCrawler as ScholarCrawler
+from service.ip_intelligence_bot import genrate_intelligence_brief
 from bson.objectid import ObjectId
-# Load env variables
+import logging
+
+logger = logging.getLogger(__name__)
 load_dotenv(Path(__file__).parent.parent / '.env')
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
@@ -78,7 +81,13 @@ async def call_openai(system_prompt: str, user_prompt: str) -> str:
         response = await client.post(OPENAI_API_URL, headers=headers, json=payload)
         response.raise_for_status()
         data = response.json()
-        return data["choices"][0]["message"]["content"]
+        
+        choices = data.get("choices", [])
+        if not choices:
+            return ""
+            
+        content = choices[0].get("message", {}).get("content", "")
+        return content or ""
 
 
 async def call_openai_text(system_prompt: str, user_prompt: str) -> str:
@@ -171,134 +180,8 @@ async def generate_taxonomy(request: AgentRequest):
         )
 
 
-# @router.post("/research/landscape-scan", response_model=AgentResponse)
-# async def landscape_scan(request: AgentRequest):
-#     """Run landscape scan — returns structured patent+publication records saved to DB"""
 
 
-#     def _unwrap_gpt_response(data: dict) -> dict:
-#         """GPT sometimes nests the response. Unwrap until we get the expected shape."""
-        
-#         MAX_DEPTH = 3
-#         for _ in range(MAX_DEPTH):
-#             if "patents" in data and isinstance(data["patents"], list):
-#                 # Check if patents list contains actual patent dicts or another wrapper
-#                 if data["patents"] and "patents" in data["patents"][0]:
-#                     # One more layer deep — unwrap
-#                     data = data["patents"][0]
-#                     continue
-#                 # Looks correct
-#                 return data
-            
-#             # patents key missing — maybe entire response is nested under a single key
-#             if len(data) == 1:
-#                 data = list(data.values())[0]
-#                 continue
-            
-#             break  # Can't unwrap further, return whatever we have
-        
-#         return data
-
-        
-#     start_time = time.time()
-
-#     domain = request.parameters.get("domain", "")
-#     focus_areas = request.parameters.get("focus_areas", [])
-#     project_id = request.project_id
-
-#     system_prompt = """You are an expert patent landscape analyst.
-#     You MUST respond with valid JSON only. No markdown, no code blocks, no explanation."""
-
-#     user_prompt = f"""Perform a landscape analysis for: {domain}
-#     Focus areas: {', '.join(focus_areas) if focus_areas else 'general overview'}
-
-#     Respond with ONLY this JSON:
-#     {{
-#       "patents": [
-#         {{
-#           "patent_id": "US1234567A",
-#           "title": "...",
-#           "assignee": "Company Name",
-#           "inventors": ["Name1", "Name2"],
-#           "publication_date": "2023-06-15",
-#           "jurisdictions": ["US", "EP"],
-#           "abstract": "2–3 sentence technical abstract",
-#           "relevance_score": 0.9,
-#           "confidence": 0.85,
-#           "claims_count": 12,
-#           "tags": ["keyword1", "keyword2"]
-#         }}
-#       ],
-#       "publications": [
-#         {{
-#           "title": "...",
-#           "authors": ["Name1", "Name2"],
-#           "journal": "Journal Name",
-#           "year": 2024,
-#           "doi": "10.xxxx/xxxx",
-#           "abstract": "2-sentence abstract",
-#           "relevance_score": 0.8
-#         }}
-#       ],
-#       "summary": "Concise 3-4 sentence landscape overview"
-#     }}
-#     Include 6–8 patents and 3–4 publications relevant to the domain. Use realistic but invented patent IDs."""
-
-#     try:
-#         raw = await call_openai(system_prompt, user_prompt)
-#         data = json.loads(raw)
-#         data = _unwrap_gpt_response(data)
-#         patents_saved = []
-#         publications_saved = []
-#         now = datetime.now(timezone.utc).isoformat()
-
-#         # Save patents to DB
-#         for p in data.get("patents", []):
-#             p["project_ids"] = [project_id]
-#             p["created_at"] = now
-#             p.setdefault("patent_id", f"US{uuid.uuid4().hex[:7].upper()}")
-#             # Avoid duplicates by patent_id
-#             await _db["patents"].update_one(
-#                 {"patent_id": p["patent_id"]},
-#                 {"$set": p},
-#                 upsert=True
-#             )
-#             patents_saved.append(p)
-
-#         # Save publications to DB
-#         for pub in data.get("publications", []):
-#             pub["project_ids"] = [project_id]
-#             pub["created_at"] = now
-#             pub.setdefault("pub_id", f"pub_{uuid.uuid4().hex[:8]}")
-#             await _db["publications"].update_one(
-#                 {"pub_id": pub["pub_id"]},
-#                 {"$set": pub},
-#                 upsert=True
-#             )
-#             publications_saved.append(pub)
-
-#         return AgentResponse(
-#             action="landscape_scan",
-#             status="success",
-#             confidence=0.90,
-#             results_count=len(patents_saved),
-#             execution_time_ms=int((time.time() - start_time) * 1000),
-#             results={
-#                 "analysis": data.get("summary", ""),
-#                 "patents_saved": len(patents_saved),
-#                 "publications_saved": len(publications_saved),
-#                 "domain": domain
-#             }
-#         )
-#     except Exception as e:
-#         return AgentResponse(
-#             action="landscape_scan",
-#             status="error",
-#             confidence=0,
-#             results_count=0,
-#             execution_time_ms=int((time.time() - start_time) * 1000),
-#             results={"error": str(e)}
-#         )
 
 @router.post("/research/landscape-scan", response_model=AgentResponse)
 async def landscape_scan(request: AgentRequest):
@@ -438,7 +321,7 @@ async def landscape_scan(request: AgentRequest):
                     pub_yr = sdoc.get("year")
                     
                 fmt_pub = {
-                    "pub_id": f"pub_{uuid.uuid4().hex[:8]}", # Use UUID to match existing architecture if ID not provided
+                    "pub_id": f"pub_{uuid.uuid4().hex[:8]}", 
                     "title": sdoc.get("title", ""),
                     "authors": authors,
                     "journal": "",
@@ -486,201 +369,111 @@ async def landscape_scan(request: AgentRequest):
         )
 
 
+async def run_novelty_search_generation(history_id: str, brief: dict):
+    try:
+        from service.ip_intelligence_bot import genrate_intelligence_brief
+        ai_data = await genrate_intelligence_brief(brief)
+        
+        if not ai_data:
+            await _db.novelty_history.update_one(
+                {"history_id": history_id},
+                {"$set": {"status": "failed", "saved": False}}
+            )
+            return
+
+        now = datetime.now(timezone.utc).isoformat()
+        
+        rendered = ai_data.get("rendered_markdown") or ai_data.get("response", "") or ""
+        parsed_data = {}
+        try:
+            cleaned = rendered.strip()
+            if cleaned.startswith("```"):
+                cleaned = cleaned.split("```")[1]
+                if cleaned.startswith("json"):
+                    cleaned = cleaned[4:]
+            cleaned = cleaned.strip()
+            parsed_data = json.loads(cleaned)
+        except Exception:
+            parsed_data = {"analysis": rendered}
+
+        result_entry = {
+            "novelty_score": parsed_data.get("novelty_score"),
+            "analysis": parsed_data.get("analysis", rendered),
+            "assessment": parsed_data.get("assessment", ""),
+            "blocking_areas": parsed_data.get("blocking_areas", []),
+            "search_terms": parsed_data.get("search_terms", []),
+            "recommendations": parsed_data.get("recommendations", []),
+            "saved": True,
+            "created_at": now
+        }
+
+        await _db.novelty_history.update_one(
+            {"history_id": history_id},
+            {
+                "$set": {"status": "complete"},
+                "$push": {"results": result_entry}
+            }
+        )
+        logger.info(f"Novelty search {history_id} completed successfully")
+
+    except asyncio.TimeoutError:
+        logger.error(f"Novelty search {history_id} timed out")
+        await _db.novelty_history.update_one(
+            {"history_id": history_id},
+            {"$set": {"status": "failed", "saved": False}}
+        )
+
+    except Exception:
+        logger.exception(f"Background novelty search failed for {history_id}")
+        await _db.novelty_history.update_one(
+            {"history_id": history_id},
+            {"$set": {"status": "failed", "saved": False}}
+        )
+
 @router.post("/research/novelty-search", response_model=AgentResponse)
-async def novelty_search(request: AgentRequest):
-    """Perform novelty/prior art search using GPT-4o
-    this is performing the analysis on the provided claim_text and description of the patent . No stroring operation on the DB"""
+async def novelty_search(request: AgentRequest, background_tasks: BackgroundTasks):
+    """Perform novelty/prior art search using background task"""
     start_time = time.time()
 
     claim_text = request.parameters.get("claim_text", "")
     invention_description = request.parameters.get("description", "")
-
-    system_prompt = """You are an expert patent examiner. You MUST respond with valid JSON only."""
-
-    user_prompt = f"""Analyze this invention for novelty:
-
-    Claim/Description: {claim_text or invention_description}
-
-    Respond with ONLY this JSON:
-    {{
-      "novelty_score": 7,
-      "assessment": "2-sentence novelty assessment",
-      "blocking_areas": ["area1", "area2"],
-      "search_terms": ["term1", "term2", "term3"],
-      "recommendations": ["rec1", "rec2"],
-      "analysis": "Full detailed analysis text"
-    }}"""
-
-    try:
-        raw = await call_openai(system_prompt, user_prompt)
-        data = json.loads(raw)
-        return AgentResponse(
-            action="novelty_search",
-            status="success",
-            confidence=0.88,
-            results_count=1,
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={"analysis": data.get("analysis", raw), "novelty_score": data.get("novelty_score"), "data": data}
-        )
-    except Exception as e:
-        return AgentResponse(
-            action="novelty_search",
-            status="error",
-            confidence=0,
-            results_count=0,
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={"error": str(e)}
-        )
-
-
-@router.post("/research/rank-patents", response_model=AgentResponse)
-async def rank_patents(request: AgentRequest):
-    """
-    Generate realistic-looking ranked patent data using GPT-4o.
-    Returns a DB-ready list for frontend display and client demos.
-    Coclusion :-
-    there is no need of this function  beacuse it is not using any real data from the database.
-    """
-    start_time = time.time()
-
-    criteria: str = request.parameters.get("criteria", "relevance")
-    query: str = request.parameters.get("domain", "")
-    num_results: int = min(int(request.parameters.get("num_results", 10)), 20)  # cap at 20
-    project_id :str = request.project_id
-
-    if not query or not project_id:
-        return AgentResponse(
-            action="rank_patents",
-            status="error",
-            confidence=0,
-            results_count=0,
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={"error": "Missing required parameter: 'query'. Example: 'neural network training optimization'"} if not not query else {"error": "Missing required parameter: 'project_id'."}
-        )
     
-    system_prompt = (
-        "You are an expert patent analyst with deep knowledge of USPTO, EPO, and WIPO patent databases. "
-        "You generate highly realistic, technically accurate patent data for demonstration purposes. "
-        "You MUST respond with ONLY a valid JSON array. "
-        "No markdown, no code fences, no explanation. Raw JSON array only."
+    history_id = f"nh_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+    project_id = request.project_id
+    name_text = claim_text or invention_description
+    name = f"Novelty Search {name_text[:40]}..." if len(name_text) > 40 else name_text
+
+    initial_doc = {
+        "history_id": history_id,
+        "project_id": project_id,
+        "name": request.parameters.get("name", name),
+        "claim_text": name_text,
+        "status": "draft",
+        "results": [],
+        "created_at": now,
+        "updated_at": now
+    }
+    await _db["novelty_history"].insert_one(initial_doc)
+
+    brief_data = {
+        "type": "novelty_search",
+        "history_id": history_id,
+        "project_id": project_id,
+        "claim_text": claim_text,
+        "description": invention_description
+    }
+    
+    background_tasks.add_task(run_novelty_search_generation, history_id, brief_data)
+
+    return AgentResponse(
+        action="novelty_search",
+        status="queued",
+        confidence=1.0,
+        results_count=0,
+        execution_time_ms=int((time.time() - start_time) * 1000),
+        results={"history_id": history_id, "message": "Novelty search started in background"}
     )
-
-    user_prompt = f"""
-Generate {num_results} realistic patent records related to: "{query}"
-Ranking criteria: "{criteria}"
-
-Rules:
-- give me random number of data vetween 2 to 5
-- Patent IDs must look real: US + 10 digits + B2 (e.g. US10234567B2), or EP/WO/CN variants
-- Dates must be realistic and consistent (priority_date < publication_date, both between 2015-2024)
-- Assignees must be real-sounding companies (mix of big tech, universities, startups)
-- Inventors must be realistic full names (2-4 per patent)
-- Abstracts must be technically accurate and specific to the query domain (2-3 sentences)
-- claims_summary must sound like real patent claim language
-- relevance_score: float 0.0-1.0, sorted descending (most relevant first)
-- citations_forward: realistic numbers (0-150)
-- citations_backward: realistic numbers (5-40)
-- confidence: float 0.0-1.0
-- novelty_flag: true for patents with relevance_score > 0.75
-- legal_status: one of ["Active", "Pending", "Expired", "Abandoned"]
-- jurisdictions: 1-3 items from ["US", "EP", "WO", "CN", "JP", "KR", "DE"]
-- ipc: 1-3 realistic IPC classification codes relevant to the domain
-- link: https://patents.google.com/patent/<patent_id>
-- evidence_links: 0-2 realistic arxiv or scholar URLs (can be empty)
-- list of project_id must be empty
-
-Return ONLY this JSON array, sorted by relevance_score descending:
-[
-  {{
-    "patent_id": "US10234567B2",
-    "title": "...",
-    "assignee": "...",
-    "inventors": ["...", "..."],
-    "priority_date": "YYYY-MM-DD",
-    "publication_date": "YYYY-MM-DD",
-    "jurisdictions": ["US"],
-    "ipc": ["G06N3/08"],
-    "abstract": "...",
-    "claims_summary": "...",
-    "citations_forward": 0,
-    "citations_backward": 0,
-    "family_id": "...",
-    "legal_status": "Active",
-    "link": "https://patents.google.com/patent/US10234567B2",
-    "relevance_score": 0.95,
-    "novelty_flag": true,
-    "evidence_links": [],
-    "confidence": 0.91,
-    "rank": 1,
-    "ranking_reason": "...",
-    "project_id : []
-  }}
-]
-"""
-
-    try:
-        raw = await call_openai(system_prompt, user_prompt)
-
-        # Defensively strip markdown fences — GPT ignores instructions sometimes
-        cleaned = raw.strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.split("```")[1]
-            if cleaned.startswith("json"):
-                cleaned = cleaned[4:]
-        cleaned = cleaned.strip()
-
-        data = json.loads(cleaned)
-
-        # Ensure it's always a list
-        if isinstance(data, dict):
-            data = [data]
-        if not isinstance(data, list):
-            raise ValueError(f"Expected list, got {type(data)}")
-
-        # Ensure rank field exists on every item
-        print(data,'1111111111111111111111111111111', len(data))
-        for i, patent in enumerate(data):
-            if "rank" not in patent:
-                patent["rank"] = i + 1
-        for ent in data :
-            ent["project_ids"] = [project_id]
-        await _db["patents"].insert_many(data ,ordered=False)
-        data = [{k: v for k, v in ent.items() if k != "_id"} for ent in data]
-
-        for ent in data:
-            ent.pop("_id", None)
-        print(data,'------------------', len(data))
-        return AgentResponse(
-            action="rank_patents",
-            status="success",
-            confidence=0.92,
-            results_count=len(data),
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={
-                "patents": data,
-                "query": query,
-                "criteria": criteria,
-            }
-        )
-
-    except json.JSONDecodeError as e:
-        return AgentResponse(
-            action="rank_patents",
-            status="error",
-            confidence=0,
-            results_count=0,
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={"error": f"JSON parse failed: {str(e)}", "raw": raw[:500]}
-        )
-    except Exception as e:
-        return AgentResponse(
-            action="rank_patents",
-            status="error",
-            confidence=0,
-            results_count=0,
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={"error": str(e)}
-        )
 
 
 @router.post("/research/claim-map", response_model=AgentResponse)
@@ -887,6 +680,16 @@ async def draft_prior_art_pack(request: AgentRequest):
 
     try:
         raw = await call_openai(system_prompt, user_prompt)
+        if not raw:
+            return AgentResponse(
+                action="prior_art_pack",
+                status="error",
+                confidence=0,
+                results_count=0,
+                execution_time_ms=int((time.time() - start_time) * 1000),
+                results={"error": "AI returned empty response"}
+            )
+            
         # Strip markdown if any
         cleaned = raw.strip()
         if cleaned.startswith("```"):
@@ -928,24 +731,7 @@ async def draft_prior_art_pack(request: AgentRequest):
             results={"pack": res_pack}
         )
     except Exception as e:
-        return AgentResponse(
-            action="prior_art_pack",
-            status="error",
-            confidence=0,
-            results_count=0,
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={"error": str(e)}
-        )
-    except Exception as e:
-        return AgentResponse(
-            action="prior_art_pack",
-            status="error",
-            confidence=0,
-            results_count=0,
-            execution_time_ms=int((time.time() - start_time) * 1000),
-            results={"error": str(e)}
-        )
-    except Exception as e:
+        logger.exception(f"Error in draft_prior_art_pack: {e}")
         return AgentResponse(
             action="prior_art_pack",
             status="error",
@@ -955,6 +741,119 @@ async def draft_prior_art_pack(request: AgentRequest):
             results={"error": str(e)}
         )
 
+
+async def run_evidence_brief_generation(brief_id: str, brief_input: dict):
+    try:
+        from service.ip_intelligence_bot import genrate_intelligence_brief
+        ai_data = await genrate_intelligence_brief(brief_input)
+        
+        if not ai_data:
+            await _db.evidence_briefs.update_one(
+                {"brief_id": brief_id},
+                {"$set": {"status": "failed"}}
+            )
+            return
+
+        rendered = ai_data.get("rendered_markdown") or ai_data.get("response", "") or ""
+        parsed_data = {}
+        try:
+            cleaned = rendered.strip()
+            if cleaned.startswith("```"):
+                cleaned = cleaned.split("```")[1]
+                if cleaned.startswith("json"):
+                    cleaned = cleaned[4:]
+            cleaned = cleaned.strip()
+            parsed_data = json.loads(cleaned)
+        except Exception:
+            parsed_data = {"executive_snapshot": rendered, "strategic_signals": [], "conclusion": ""}
+
+        await _db.evidence_briefs.update_one(
+            {"brief_id": brief_id},
+            {
+                "$set": {
+                    "status": "complete",
+                    "result": parsed_data,
+                    "updated_at": datetime.now(timezone.utc).isoformat()
+                }
+            }
+        )
+        logger.info(f"Evidence brief {brief_id} completed")
+
+    except Exception:
+        logger.exception(f"Background evidence brief failed for {brief_id}")
+        await _db.evidence_briefs.update_one(
+            {"brief_id": brief_id},
+            {"$set": {"status": "failed"}}
+        )
+
+@router.post("/research/generate-evidence-brief", response_model=AgentResponse)
+async def generate_evidence_brief(request: AgentRequest, background_tasks: BackgroundTasks):
+    """Generate high-level evidence brief using GPT-4o"""
+    start_time = time.time()
+    project_id = request.project_id
+    
+    # Fetch project details for context
+    project = await _db.research_projects.find_one({"project_id": project_id})
+    if not project:
+        return AgentResponse(
+            action="generate_evidence_brief",
+            status="error",
+            confidence=0,
+            results_count=0,
+            execution_time_ms=int((time.time() - start_time) * 1000),
+            results={"error": "Project not found"}
+        )
+
+    brief_id = f"brief_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+    
+    initial_doc = {
+        "brief_id": brief_id,
+        "project_id": project_id,
+        "title": f"Brief: {project.get('name', 'Project')} - {datetime.now().strftime('%b %d')}",
+        "status": "processing",
+        "result": None,
+        "created_at": now,
+        "updated_at": now
+    }
+    await _db["evidence_briefs"].insert_one(initial_doc)
+
+    brief_input = {
+        "type": "evidence_pack",
+        "project_id": project_id,
+        "project_name": project.get("name"),
+        "domain": project.get("domain"),
+        "objectives": project.get("objectives"),
+        "keywords": project.get("scope_keywords", [])
+    }
+    
+    background_tasks.add_task(run_evidence_brief_generation, brief_id, brief_input)
+
+    return AgentResponse(
+        action="generate_evidence_brief",
+        status="success",
+        confidence=1.0,
+        results_count=1,
+        execution_time_ms=int((time.time() - start_time) * 1000),
+        results={"brief_id": brief_id, "status": "processing"}
+    )
+
+@router.get("/evidence/briefs/{project_id}")
+async def get_briefs(project_id: str):
+    """Get all briefings for a project"""
+    briefs = await _db["evidence_briefs"].find({"project_id": project_id}).sort("created_at", -1).to_list(100)
+    for b in briefs:
+        b["id"] = str(b.pop("_id"))
+    return briefs
+
+@router.get("/evidence/brief/{brief_id}")
+async def get_brief_details(brief_id: str):
+    """Get specific briefing details"""
+    brief = await _db["evidence_briefs"].find_one({"brief_id": brief_id})
+    if brief:
+        brief["id"] = str(brief.pop("_id"))
+        return brief
+    raise HTTPException(status_code=404, detail="Brief not found")
 
 # ─── Mr. Z Strategy Agent Endpoints ─────────────────────────────────────────
 
@@ -1328,3 +1227,345 @@ async def agent_chat(request: ChatRequest):
             response=f"I apologize, but I encountered an error: {str(e)}. Please try again.",
             confidence=0
         )
+
+
+
+
+
+# @router.post("/research/rank-patents", response_model=AgentResponse)
+# async def rank_patents(request: AgentRequest):
+#     """
+#     Generate realistic-looking ranked patent data using GPT-4o.
+#     Returns a DB-ready list for frontend display and client demos.
+#     Coclusion :-
+#     there is no need of this function  beacuse it is not using any real data from the database.
+#     """
+#     start_time = time.time()
+
+#     criteria: str = request.parameters.get("criteria", "relevance")
+#     query: str = request.parameters.get("domain", "")
+#     num_results: int = min(int(request.parameters.get("num_results", 10)), 20)  # cap at 20
+#     project_id :str = request.project_id
+
+#     if not query or not project_id:
+#         return AgentResponse(
+#             action="rank_patents",
+#             status="error",
+#             confidence=0,
+#             results_count=0,
+#             execution_time_ms=int((time.time() - start_time) * 1000),
+#             results={"error": "Missing required parameter: 'query'. Example: 'neural network training optimization'"} if not not query else {"error": "Missing required parameter: 'project_id'."}
+#         )
+    
+#     system_prompt = (
+#         "You are an expert patent analyst with deep knowledge of USPTO, EPO, and WIPO patent databases. "
+#         "You generate highly realistic, technically accurate patent data for demonstration purposes. "
+#         "You MUST respond with ONLY a valid JSON array. "
+#         "No markdown, no code fences, no explanation. Raw JSON array only."
+#     )
+
+#     user_prompt = f"""
+# Generate {num_results} realistic patent records related to: "{query}"
+# Ranking criteria: "{criteria}"
+
+# Rules:
+# - give me random number of data vetween 2 to 5
+# - Patent IDs must look real: US + 10 digits + B2 (e.g. US10234567B2), or EP/WO/CN variants
+# - Dates must be realistic and consistent (priority_date < publication_date, both between 2015-2024)
+# - Assignees must be real-sounding companies (mix of big tech, universities, startups)
+# - Inventors must be realistic full names (2-4 per patent)
+# - Abstracts must be technically accurate and specific to the query domain (2-3 sentences)
+# - claims_summary must sound like real patent claim language
+# - relevance_score: float 0.0-1.0, sorted descending (most relevant first)
+# - citations_forward: realistic numbers (0-150)
+# - citations_backward: realistic numbers (5-40)
+# - confidence: float 0.0-1.0
+# - novelty_flag: true for patents with relevance_score > 0.75
+# - legal_status: one of ["Active", "Pending", "Expired", "Abandoned"]
+# - jurisdictions: 1-3 items from ["US", "EP", "WO", "CN", "JP", "KR", "DE"]
+# - ipc: 1-3 realistic IPC classification codes relevant to the domain
+# - link: https://patents.google.com/patent/<patent_id>
+# - evidence_links: 0-2 realistic arxiv or scholar URLs (can be empty)
+# - list of project_id must be empty
+
+# Return ONLY this JSON array, sorted by relevance_score descending:
+# [
+#   {{
+#     "patent_id": "US10234567B2",
+#     "title": "...",
+#     "assignee": "...",
+#     "inventors": ["...", "..."],
+#     "priority_date": "YYYY-MM-DD",
+#     "publication_date": "YYYY-MM-DD",
+#     "jurisdictions": ["US"],
+#     "ipc": ["G06N3/08"],
+#     "abstract": "...",
+#     "claims_summary": "...",
+#     "citations_forward": 0,
+#     "citations_backward": 0,
+#     "family_id": "...",
+#     "legal_status": "Active",
+#     "link": "https://patents.google.com/patent/US10234567B2",
+#     "relevance_score": 0.95,
+#     "novelty_flag": true,
+#     "evidence_links": [],
+#     "confidence": 0.91,
+#     "rank": 1,
+#     "ranking_reason": "...",
+#     "project_id : []
+#   }}
+# ]
+# """
+
+#     try:
+#         raw = await call_openai(system_prompt, user_prompt)
+
+#         # Defensively strip markdown fences — GPT ignores instructions sometimes
+#         cleaned = raw.strip()
+#         if cleaned.startswith("```"):
+#             cleaned = cleaned.split("```")[1]
+#             if cleaned.startswith("json"):
+#                 cleaned = cleaned[4:]
+#         cleaned = cleaned.strip()
+
+#         data = json.loads(cleaned)
+
+#         # Ensure it's always a list
+#         if isinstance(data, dict):
+#             data = [data]
+#         if not isinstance(data, list):
+#             raise ValueError(f"Expected list, got {type(data)}")
+
+#         # Ensure rank field exists on every item
+#         print(data,'1111111111111111111111111111111', len(data))
+#         for i, patent in enumerate(data):
+#             if "rank" not in patent:
+#                 patent["rank"] = i + 1
+#         for ent in data :
+#             ent["project_ids"] = [project_id]
+#         await _db["patents"].insert_many(data ,ordered=False)
+#         data = [{k: v for k, v in ent.items() if k != "_id"} for ent in data]
+
+#         for ent in data:
+#             ent.pop("_id", None)
+#         print(data,'------------------', len(data))
+#         return AgentResponse(
+#             action="rank_patents",
+#             status="success",
+#             confidence=0.92,
+#             results_count=len(data),
+#             execution_time_ms=int((time.time() - start_time) * 1000),
+#             results={
+#                 "patents": data,
+#                 "query": query,
+#                 "criteria": criteria,
+#             }
+#         )
+
+#     except json.JSONDecodeError as e:
+#         return AgentResponse(
+#             action="rank_patents",
+#             status="error",
+#             confidence=0,
+#             results_count=0,
+#             execution_time_ms=int((time.time() - start_time) * 1000),
+#             results={"error": f"JSON parse failed: {str(e)}", "raw": raw[:500]}
+#         )
+#     except Exception as e:
+#         return AgentResponse(
+#             action="rank_patents",
+#             status="error",
+#             confidence=0,
+#             results_count=0,
+#             execution_time_ms=int((time.time() - start_time) * 1000),
+#             results={"error": str(e)}
+#         )
+
+
+
+
+
+
+
+### code block updated for the  landscap scan
+# @router.post("/research/landscape-scan", response_model=AgentResponse)
+# async def landscape_scan(request: AgentRequest):
+#     """Run landscape scan — returns structured patent+publication records saved to DB"""
+
+
+#     def _unwrap_gpt_response(data: dict) -> dict:
+#         """GPT sometimes nests the response. Unwrap until we get the expected shape."""
+        
+#         MAX_DEPTH = 3
+#         for _ in range(MAX_DEPTH):
+#             if "patents" in data and isinstance(data["patents"], list):
+#                 # Check if patents list contains actual patent dicts or another wrapper
+#                 if data["patents"] and "patents" in data["patents"][0]:
+#                     # One more layer deep — unwrap
+#                     data = data["patents"][0]
+#                     continue
+#                 # Looks correct
+#                 return data
+            
+#             # patents key missing — maybe entire response is nested under a single key
+#             if len(data) == 1:
+#                 data = list(data.values())[0]
+#                 continue
+            
+#             break  # Can't unwrap further, return whatever we have
+        
+#         return data
+
+        
+#     start_time = time.time()
+
+#     domain = request.parameters.get("domain", "")
+#     focus_areas = request.parameters.get("focus_areas", [])
+#     project_id = request.project_id
+
+#     system_prompt = """You are an expert patent landscape analyst.
+#     You MUST respond with valid JSON only. No markdown, no code blocks, no explanation."""
+
+#     user_prompt = f"""Perform a landscape analysis for: {domain}
+#     Focus areas: {', '.join(focus_areas) if focus_areas else 'general overview'}
+
+#     Respond with ONLY this JSON:
+#     {{
+#       "patents": [
+#         {{
+#           "patent_id": "US1234567A",
+#           "title": "...",
+#           "assignee": "Company Name",
+#           "inventors": ["Name1", "Name2"],
+#           "publication_date": "2023-06-15",
+#           "jurisdictions": ["US", "EP"],
+#           "abstract": "2–3 sentence technical abstract",
+#           "relevance_score": 0.9,
+#           "confidence": 0.85,
+#           "claims_count": 12,
+#           "tags": ["keyword1", "keyword2"]
+#         }}
+#       ],
+#       "publications": [
+#         {{
+#           "title": "...",
+#           "authors": ["Name1", "Name2"],
+#           "journal": "Journal Name",
+#           "year": 2024,
+#           "doi": "10.xxxx/xxxx",
+#           "abstract": "2-sentence abstract",
+#           "relevance_score": 0.8
+#         }}
+#       ],
+#       "summary": "Concise 3-4 sentence landscape overview"
+#     }}
+#     Include 6–8 patents and 3–4 publications relevant to the domain. Use realistic but invented patent IDs."""
+
+#     try:
+#         raw = await call_openai(system_prompt, user_prompt)
+#         data = json.loads(raw)
+#         data = _unwrap_gpt_response(data)
+#         patents_saved = []
+#         publications_saved = []
+#         now = datetime.now(timezone.utc).isoformat()
+
+#         # Save patents to DB
+#         for p in data.get("patents", []):
+#             p["project_ids"] = [project_id]
+#             p["created_at"] = now
+#             p.setdefault("patent_id", f"US{uuid.uuid4().hex[:7].upper()}")
+#             # Avoid duplicates by patent_id
+#             await _db["patents"].update_one(
+#                 {"patent_id": p["patent_id"]},
+#                 {"$set": p},
+#                 upsert=True
+#             )
+#             patents_saved.append(p)
+
+#         # Save publications to DB
+#         for pub in data.get("publications", []):
+#             pub["project_ids"] = [project_id]
+#             pub["created_at"] = now
+#             pub.setdefault("pub_id", f"pub_{uuid.uuid4().hex[:8]}")
+#             await _db["publications"].update_one(
+#                 {"pub_id": pub["pub_id"]},
+#                 {"$set": pub},
+#                 upsert=True
+#             )
+#             publications_saved.append(pub)
+
+#         return AgentResponse(
+#             action="landscape_scan",
+#             status="success",
+#             confidence=0.90,
+#             results_count=len(patents_saved),
+#             execution_time_ms=int((time.time() - start_time) * 1000),
+#             results={
+#                 "analysis": data.get("summary", ""),
+#                 "patents_saved": len(patents_saved),
+#                 "publications_saved": len(publications_saved),
+#                 "domain": domain
+#             }
+#         )
+#     except Exception as e:
+#         return AgentResponse(
+#             action="landscape_scan",
+#             status="error",
+#             confidence=0,
+#             results_count=0,
+#             execution_time_ms=int((time.time() - start_time) * 1000),
+#             results={"error": str(e)}
+#         )
+
+
+
+
+
+# Novely upadte to IP_intelligence bot 
+
+# @router.post("/research/novelty-search", response_model=AgentResponse)
+# async def novelty_search(request: AgentRequest):
+#     """Perform novelty/prior art search using GPT-4o
+#     this is performing the analysis on the provided claim_text and description of the patent . No stroring operation on the DB"""
+#     start_time = time.time()
+
+#     claim_text = request.parameters.get("claim_text", "")
+#     invention_description = request.parameters.get("description", "")
+
+#     system_prompt = """You are an expert patent examiner. You MUST respond with valid JSON only."""
+
+#     user_prompt = f"""Analyze this invention for novelty:
+
+#     Claim/Description: {claim_text or invention_description}
+
+#     Respond with ONLY this JSON:
+#     {{
+#       "novelty_score": 7,
+#       "assessment": "2-sentence novelty assessment",
+#       "blocking_areas": ["area1", "area2"],
+#       "search_terms": ["term1", "term2", "term3"],
+#       "recommendations": ["rec1", "rec2"],
+#       "analysis": "Full detailed analysis text"
+#     }}"""
+
+#     try:
+#         raw = await call_openai(system_prompt, user_prompt)
+#         data = json.loads(raw)
+#         return AgentResponse(
+#             action="novelty_search",
+#             status="success",
+#             confidence=0.88,
+#             results_count=1,
+#             execution_time_ms=int((time.time() - start_time) * 1000),
+#             results={"analysis": data.get("analysis", raw), "novelty_score": data.get("novelty_score"), "data": data}
+#         )
+#     except Exception as e:
+#         return AgentResponse(
+#             action="novelty_search",
+#             status="error",
+#             confidence=0,
+#             results_count=0,
+#             execution_time_ms=int((time.time() - start_time) * 1000),
+#             results={"error": str(e)}
+#         )
+

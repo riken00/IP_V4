@@ -89,6 +89,9 @@ export const IPResearchPanel = () => {
             parameters: { domain, keywords }
           });
           break;
+        case 'evidence_brief':
+          result = await apiService.generateEvidenceBrief(currentProjectId);
+          break;
         case 'find_partners':
           result = await apiService.callAgent('scouting/find-partners', {
             project_id: currentProjectId,
@@ -108,6 +111,7 @@ export const IPResearchPanel = () => {
         result.results?.prior_art_pack ||
         result.results?.fto_analysis ||
         result.results?.brief ||
+        (result.results?.executive_snapshot ? "AI Briefing Generated Successfully" : null) ||
         JSON.stringify(result.results);
 
       const runResult = {
@@ -129,23 +133,33 @@ export const IPResearchPanel = () => {
           landscape: 'landscape',
           fto_triage: 'fto',
           prior_art: 'evidence',
+          evidence_brief: 'evidence',
           standards_scan: 'standards',
           find_partners: 'entities',
         };
         const targetPage = pageMap[action] || 'landscape';
 
-        toast.success(`${actionName} completed!`, {
-          id: action,
-          description: `Confidence: ${(result.confidence * 100).toFixed(0)}% · ${result.execution_time_ms}ms · Saved to project`
-        });
+        // Dispatch global event so other pages know to refresh
+        window.dispatchEvent(new CustomEvent('ip-data-updated', {
+          detail: { projectId: currentProjectId, action, status: result.status }
+        }));
+
+        if (result.status === 'processing') {
+          toast.info(`${actionName} initiated in background`, {
+            id: action,
+            description: "You'll be notified when the briefing is ready."
+          });
+        } else {
+          toast.success(`${actionName} completed!`, {
+            id: action,
+            description: `Confidence: ${(result.confidence * 100).toFixed(0)}% · ${result.execution_time_ms}ms · Saved to project`
+          });
+        }
 
         // Update lastRun with navigate target
         setLastRun(prev => ({ ...prev, targetPage }));
-
-        // Dispatch global event so other pages (like LandscapeExplorer) know to refresh their data
-        window.dispatchEvent(new CustomEvent('ip-data-updated', {
-          detail: { projectId: currentProjectId, action }
-        }));
+      } else if (result.status === 'processing') {
+        // Handled above
       } else {
         toast.error(`${actionName} failed`, {
           id: action,
@@ -169,8 +183,9 @@ export const IPResearchPanel = () => {
     { id: 'landscape', label: 'Run Landscape Scan', testId: 'run-landscape-scan-btn' },
     { id: 'rank', label: 'Rank Top Patents/Papers', testId: 'rank-patents-btn' },
     { id: 'claim_map', label: 'Build Claim-to-Evidence Map', testId: 'build-claim-map-btn' },
-    { id: 'prior_art', label: 'Draft Prior-Art Pack', testId: 'draft-prior-art-btn' },
+    { id: 'evidence_brief', label: 'Draft AI Evidence Brief', testId: 'draft-evidence-brief-btn' },
     { id: 'fto_triage', label: 'Draft FTO Triage Pack', testId: 'draft-fto-triage-btn' },
+    { id: 'prior_art', label: 'Draft Prior-Art Pack', testId: 'draft-prior-art-btn' },
     { id: 'standards_scan', label: 'Scan Standards', testId: 'scan-standards-btn' },
     { id: 'find_partners', label: 'Find Partners & Entities', testId: 'find-partners-btn' },
   ];

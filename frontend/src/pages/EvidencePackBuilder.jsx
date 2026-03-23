@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { Loader2, FileText, Plus, Download, MessageSquare } from 'lucide-react';
+import { Loader2, FileText, Plus, Download, MessageSquare, Sparkles, Clock, CheckCircle2, ChevronRight } from 'lucide-react';
 import apiService from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -89,18 +89,31 @@ export const EvidencePackBuilder = () => {
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(true);
   const [packs, setPacks] = useState([]);
+  const [briefs, setBriefs] = useState([]);
   const [selectedPack, setSelectedPack] = useState(null);
+  const [selectedBrief, setSelectedBrief] = useState(null);
   const [activeTab, setActiveTab] = useState('draft');
+  const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
+  const [pollingBriefId, setPollingBriefId] = useState(null);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [projectData, packsData] = await Promise.all([
+        const [projectData, packsData, briefsData] = await Promise.all([
           apiService.getProject(projectId),
-          apiService.getEvidencePacks(projectId)
+          apiService.getEvidencePacks(projectId),
+          apiService.getBriefs(projectId)
         ]);
         setProject(projectData);
         setPacks(packsData);
+        setBriefs(briefsData);
+
+        // Auto-poll if any brief is processing
+        const processingBrief = briefsData.find(b => b.status === 'processing');
+        if (processingBrief) {
+          setPollingBriefId(processingBrief.brief_id);
+        }
+
         if (packsData.length > 0 && !selectedPack) setSelectedPack(packsData[0]);
       } catch (err) {
         console.error('Failed to fetch evidence pack data:', err);
@@ -110,6 +123,75 @@ export const EvidencePackBuilder = () => {
     };
     fetchData();
   }, [projectId]);
+
+  // Polling for processing briefs
+  useEffect(() => {
+    let interval;
+    if (pollingBriefId) {
+      interval = setInterval(async () => {
+        try {
+          const brief = await apiService.getBriefDetails(pollingBriefId);
+          if (brief.status === 'complete') {
+            setBriefs(prev => prev.map(b => b.brief_id === pollingBriefId ? brief : b));
+            setSelectedBrief(brief);
+            setPollingBriefId(null);
+            toast.success('AI Briefing generated!');
+          } else if (brief.status === 'failed') {
+            setPollingBriefId(null);
+            toast.error('AI Briefing generation failed');
+          }
+        } catch (err) {
+          console.error('Polling failed:', err);
+          setPollingBriefId(null);
+        }
+      }, 3000);
+    }
+    return () => clearInterval(interval);
+  }, [pollingBriefId]);
+
+  // Sync with Agent Panel actions
+  useEffect(() => {
+    const handleUpdate = (e) => {
+      apiService.getEvidencePacks(projectId).then(setPacks);
+      apiService.getBriefs(projectId).then(data => {
+        setBriefs(data);
+        // If the update was a new brief, start polling
+        if (e.detail?.status === 'processing' && e.detail?.action === 'evidence_brief') {
+          // The new brief should be in the 'data' we just fetched
+          const newBrief = data.find(b => b.status === 'processing');
+          if (newBrief) setPollingBriefId(newBrief.brief_id);
+        }
+      });
+    };
+    window.addEventListener('ip-data-updated', handleUpdate);
+    return () => window.removeEventListener('ip-data-updated', handleUpdate);
+  }, [projectId]);
+
+  const handleGenerateBrief = async () => {
+    setIsGeneratingBrief(true);
+    toast.loading('AI is analyzing evidence and drafting briefing...', { id: 'gen-brief' });
+    try {
+      const result = await apiService.generateEvidenceBrief(projectId);
+      const briefId = result.results.brief_id;
+
+      // Add a placeholder brief
+      const newBrief = {
+        brief_id: briefId,
+        title: `Brief: ${project.name} - ${new Date().strftime ? new Date().strftime('%b %d') : new Date().toLocaleDateString()}`,
+        status: 'processing',
+        created_at: new Date().toISOString()
+      };
+      setBriefs(prev => [newBrief, ...prev]);
+      setPollingBriefId(briefId);
+      setActiveTab('briefs');
+      toast.dismiss('gen-brief');
+    } catch (err) {
+      console.error('Failed to generate brief:', err);
+      toast.error('Failed to initiate AI briefing', { id: 'gen-brief' });
+    } finally {
+      setIsGeneratingBrief(false);
+    }
+  };
 
   // Delete Pack
   const handleDeletePack = async (packId) => {
@@ -168,6 +250,13 @@ export const EvidencePackBuilder = () => {
             }
           />
           <Button
+            onClick={() => window.dispatchEvent(new CustomEvent('open-agent-panel'))}
+            className="bg-accent text-white hover:bg-accent/90"
+          >
+            <Sparkles className="w-4 h-4 mr-2" />
+            Generate AI Brief
+          </Button>
+          <Button
             data-testid="export-pack-btn"
             className="bg-primary text-white hover:bg-primary-hover"
             onClick={() => toast.success('Export initiated!', { description: 'Preparing PDF export...' })}
@@ -189,6 +278,9 @@ export const EvidencePackBuilder = () => {
                 </TabsTrigger>
                 <TabsTrigger value="approved" data-testid="tab-approved" className="flex-1">
                   Approved ({approvedPacks.length})
+                </TabsTrigger>
+                <TabsTrigger value="briefs" data-testid="tab-briefs" className="flex-1">
+                  AI Briefs ({briefs.length})
                 </TabsTrigger>
               </TabsList>
 
@@ -245,6 +337,44 @@ export const EvidencePackBuilder = () => {
                         <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold bg-success-bg text-success mt-1">
                           Approved
                         </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </TabsContent>
+
+              <TabsContent value="briefs" className="mt-0">
+                <div className="space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-2 px-1">Recent Briefings</div>
+                  {briefs.length === 0 ? (
+                    <p className="text-sm text-muted-foreground text-center py-4">No AI briefings yet</p>
+                  ) : (
+                    briefs.map((brief) => (
+                      <button
+                        key={brief.brief_id}
+                        onClick={() => {
+                          setSelectedBrief(brief);
+                          setSelectedPack(null);
+                        }}
+                        className={`w-full text-left p-3 rounded-lg transition-colors ${selectedBrief?.brief_id === brief.brief_id
+                          ? 'bg-accent/10 border border-accent/30'
+                          : 'border border-border hover:bg-muted'
+                          }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-[13px] font-semibold text-foreground truncate mr-2">{brief.title}</span>
+                          {brief.status === 'processing' ? (
+                            <Clock className="w-3 h-3 text-accent animate-pulse" />
+                          ) : (
+                            <ChevronRight className="w-3 h-3 text-muted-foreground" />
+                          )}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground flex items-center justify-between">
+                          <span>{new Date(brief.created_at).toLocaleDateString()}</span>
+                          <span className={brief.status === 'complete' ? 'text-success' : 'text-accent'}>
+                            {brief.status.toUpperCase()}
+                          </span>
+                        </div>
                       </button>
                     ))
                   )}
@@ -341,14 +471,93 @@ export const EvidencePackBuilder = () => {
                 </div>
               </div>
             </div>
+          ) : selectedBrief ? (
+            /* Premium Briefing View (Matches Image 2) */
+            <div className="bg-white border border-border rounded-lg shadow-premium overflow-hidden">
+              <div className="p-6 border-b border-border bg-[#fcfdfe]">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xl font-bold text-[#172b4d]">{selectedBrief.title}</h2>
+                    <span className="bg-[#e2e8f0] text-[#475569] text-[10px] font-bold px-1.5 py-0.5 rounded">DRAFT</span>
+                  </div>
+                  <div className="text-[11px] text-muted-foreground font-medium">
+                    LAST UPDATE {new Date(selectedBrief.updated_at || selectedBrief.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </div>
+                </div>
+              </div>
+
+              {selectedBrief.status === 'processing' ? (
+                <div className="p-12 text-center space-y-4">
+                  <Loader2 className="w-10 h-10 animate-spin text-accent mx-auto" />
+                  <p className="text-muted-foreground animate-pulse font-medium">Analyst Agent is compiling evidence...</p>
+                </div>
+              ) : selectedBrief.status === 'failed' ? (
+                <div className="p-12 text-center text-danger">
+                  <p>Failed to generate briefing. Please try again.</p>
+                </div>
+              ) : (
+                <div className="p-8 space-y-8 max-w-4xl mx-auto">
+                  {/* Executive Snapshot */}
+                  <section className="space-y-3">
+                    <h3 className="text-[14px] font-bold text-[#172b4d] uppercase tracking-wide">Executive Snapshot</h3>
+                    <div className="bg-[#f0f7ff] border border-[#cce3ff] rounded-xl p-6 relative overflow-hidden">
+                      <div className="absolute top-0 left-0 w-1 h-full bg-[#1e40af]" />
+                      <p className="text-[#1e3a8a] text-[15px] leading-relaxed font-medium">
+                        {selectedBrief.result?.executive_snapshot}
+                      </p>
+                    </div>
+                  </section>
+
+                  {/* Strategic Signal Analysis */}
+                  <section className="space-y-4">
+                    <h3 className="text-[14px] font-bold text-[#172b4d] uppercase tracking-wide">Strategic Signal Analysis</h3>
+                    <div className="space-y-4">
+                      {selectedBrief.result?.strategic_signals?.map((signal, idx) => (
+                        <div key={idx} className="bg-white border border-[#e2e8f0] rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
+                          <h4 className="text-[16px] font-bold text-[#0f172a] mb-3 flex items-center gap-2">
+                            <div className="w-1.5 h-1.5 rounded-full bg-[#1e40af]" />
+                            {signal.title}
+                          </h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">Evidence</div>
+                              <p className="text-[13px] text-[#334155] leading-relaxed">{signal.evidence}</p>
+                            </div>
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">Impact</div>
+                              <p className="text-[13px] text-[#334155] leading-relaxed font-medium">{signal.impact}</p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  {/* Conclusion */}
+                  {selectedBrief.result?.conclusion && (
+                    <section className="pt-4 border-t border-[#e2e8f0]">
+                      <div className="flex items-start gap-3">
+                        <CheckCircle2 className="w-5 h-5 text-success mt-0.5" />
+                        <div>
+                          <h3 className="text-[14px] font-bold text-[#172b4d] mb-1">Conclusion</h3>
+                          <p className="text-[13px] text-[#475569] leading-relaxed">
+                            {selectedBrief.result.conclusion}
+                          </p>
+                        </div>
+                      </div>
+                    </section>
+                  )}
+                </div>
+              )}
+            </div>
           ) : (
             <div className="bg-white border border-border rounded-lg shadow-card p-12 text-center">
               <FileText className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-              <p className="text-sm text-muted-foreground">Select an evidence pack to edit</p>
+              <p className="text-sm text-muted-foreground">Select an evidence pack or AI brief to view</p>
             </div>
           )}
         </div>
       </div>
-    </div>
+    </div >
   );
 };

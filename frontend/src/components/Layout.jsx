@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Outlet, useParams } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { ProjectHealthStrip } from './ProjectHealthStrip';
@@ -12,6 +12,12 @@ export const Layout = () => {
   const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(false);
   const [activeAgent, setActiveAgent] = useState('ip_research');
   const { projectId } = useParams();
+
+  useEffect(() => {
+    const handleOpen = () => setIsAgentPanelOpen(true);
+    window.addEventListener('open-agent-panel', handleOpen);
+    return () => window.removeEventListener('open-agent-panel', handleOpen);
+  }, []);
 
   const renderAgentContent = () => {
     switch (activeAgent) {
@@ -31,19 +37,19 @@ export const Layout = () => {
   return (
     <div className="min-h-screen bg-background">
       <Sidebar />
-      
+
       <div className="ml-64">
         {projectId && <ProjectHealthStrip />}
-        
+
         <main className="min-h-screen">
           <Outlet />
         </main>
       </div>
 
       <AgentPanelTrigger onClick={() => setIsAgentPanelOpen(true)} />
-      
-      <AgentPanel 
-        isOpen={isAgentPanelOpen} 
+
+      <AgentPanel
+        isOpen={isAgentPanelOpen}
         onClose={() => setIsAgentPanelOpen(false)}
         activeAgent={activeAgent}
         onAgentChange={setActiveAgent}
